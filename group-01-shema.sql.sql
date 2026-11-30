@@ -2,6 +2,8 @@
 -- Group members: Sarah, Stellios, Theo
 
 BEGIN;
+-- Create the tables in our group's schema.
+SET LOCAL search_path TO project_g01;
 
 -- Add your CREATE TABLE statements here, referenced tables first.
 
