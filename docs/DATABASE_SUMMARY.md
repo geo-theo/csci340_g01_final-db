@@ -94,3 +94,9 @@ Run `group-01-import-fishing-access.sql` to create `project_g01.FishingAccess` a
 ## Hunting Access Import
 
 Run `group-01-import-hunting-access.sql` to create `project_g01.HuntingAccess` and import all 66 features. The script maps `LABEL` to `name`, `CLASS` to `description`, and `ENDDATE` to `season`, preserving date strings and `Year-long` as text. The GeoJSON point geometry supplies `startpoint` as `POINT(longitude, latitude)`. The import leaves `area_id`, `difficulty`, and `distance` null.
+
+## Recreation Area Import
+
+Run `group-01-import-recreation-areas.sql` to seed four recreation areas and their managing agencies. The three supplied boundary files were dissolved separately with all polygon features included. `recreation-area-boundaries.geojson` contains one geometry per mapped area and preserves holes and disconnected parts. Acreage uses the WGS 84 ellipsoid, and each representative latitude and longitude comes from a randomly selected exterior boundary vertex.
+
+Federal Land is linked to the Federal Government agency as the fallback record. Its acreage and coordinates are null because it has no supplied boundary.
