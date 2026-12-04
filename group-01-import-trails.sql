@@ -6,6 +6,7 @@
 
 BEGIN;
 
+
 ALTER TABLE project_g01.Trail
     ADD COLUMN IF NOT EXISTS startpoint POINT,
     ALTER COLUMN area_id DROP NOT NULL,

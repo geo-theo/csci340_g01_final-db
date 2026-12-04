@@ -10,6 +10,7 @@ ALTER TABLE project_g01.ManagingAgency
     ALTER COLUMN agency_website DROP NOT NULL,
     ALTER COLUMN agency_email DROP NOT NULL;
 
+
 ALTER TABLE project_g01.RecreationArea
     ALTER COLUMN agency_id DROP NOT NULL,
     ALTER COLUMN area_name DROP NOT NULL,
