@@ -2,9 +2,9 @@
 
 ## Overview
 
-This PostgreSQL database describes recreation areas, their managing agencies, trails, campsites, activities, and permits. It follows the updated ER diagram, which removes the Customer entity and the purchases relationship.
+This PostgreSQL database describes recreation areas, their managing agencies, trails, fishing and hunting access sites, campsites, activities, and permits. It follows the updated ER diagram, which removes the Customer entity and the purchases relationship.
 
-The schema contains **12 tables: nine entity tables and three association tables**. The DDL runs inside a transaction using `BEGIN` and `COMMIT`.
+The schema contains **14 tables, including eleven entity tables and three association tables**. The DDL runs inside a transaction using `BEGIN` and `COMMIT`.
 
 ## Entity Tables
 
@@ -13,6 +13,8 @@ The schema contains **12 tables: nine entity tables and three association tables
 | ManagingAgency | Agency ID, name, type, website, and email. | Manages recreation areas and issues permits. |
 | RecreationArea | Area ID, name, acreage, description, latitude, and longitude. | Optionally references one managing agency. |
 | Trail | Trail ID, name, description, season, difficulty, distance, and start point. | Optionally references one recreation area. |
+| FishingAccess | Fishing access ID, name, boat facility description, season, difficulty, distance, and start point. | Optionally references one recreation area. |
+| HuntingAccess | Hunting access ID, name, access class description, season, difficulty, distance, and start point. | Optionally references one recreation area. |
 | CampingSite | Site ID, name, description, season, start date, and end date. | Optionally references one recreation area. |
 | Activity | Activity ID, name, description, and permit type text. | Connects to areas and permits through association tables. |
 | Permit | Permit ID, issuing agency, start date, end date, and cost. | Optionally references one managing agency; connects to areas and activities. |
@@ -20,7 +22,7 @@ The schema contains **12 tables: nine entity tables and three association tables
 | FishingLicense | Permit ID and catch limit. | Extends an existing Permit. |
 | CampingPermit | Permit ID, campsite ID, and allowed vehicle count. | Extends an existing Permit and optionally references one campsite. |
 
-The six main entity tables generate their own `BIGINT` primary keys. The three permit subtype tables reuse their parent permit's ID as both a primary key and a foreign key; they do not generate separate IDs.
+The eight main entity tables generate their own `BIGINT` primary keys. The three permit subtype tables reuse their parent permit's ID as both a primary key and a foreign key; they do not generate separate IDs.
 
 ## Relationships
 
@@ -28,6 +30,8 @@ The six main entity tables generate their own `BIGINT` primary keys. The three p
 | --- | --- | --- |
 | RecreationArea managed_by ManagingAgency | `RecreationArea.agency_id` | One agency can manage many areas; each area may reference one agency. |
 | RecreationArea contains Trail | `Trail.area_id` | One area can contain many trails; each trail may reference one area. |
+| RecreationArea contains FishingAccess | `FishingAccess.area_id` | One area can contain many fishing access sites. Each site may reference one area. |
+| RecreationArea contains HuntingAccess | `HuntingAccess.area_id` | One area can contain many hunting access sites. Each site may reference one area. |
 | RecreationArea hosts CampingSite | `CampingSite.area_id` | One area can host many sites; each site may reference one area. |
 | ManagingAgency issues Permit | `Permit.agency_id` | One agency can issue many permits; each permit may reference one agency. |
 | RecreationArea offers Activity | `RecreationAreaActivity` | Many-to-many; `season` describes availability for an area–activity pair. |
@@ -82,3 +86,11 @@ Removed all explicit `NOT NULL` declarations from the schema and added an ALTER 
 Run `group-01-import-trails.sql` against `project_g01` to import the features from `Trail.geojson`. The script adds `Trail.startpoint` to an existing table and leaves `area_id` null for the later polygon match.
 
 The start point is stored as a PostgreSQL `POINT(longitude, latitude)` from the first coordinate of the line or the first part of a multipart line. `distance` stores the raw `Shape__Length` value. Blank text fields become null, and difficulty values are lowercased with `strenuous` mapped to `difficult`.
+
+## Fishing Access Import
+
+Run `group-01-import-fishing-access.sql` to create `project_g01.FishingAccess` and import the 337 fishing access sites. The script maps `NAME` to `name`, `BOAT_FAC` to `description`, and `LONGITUDE` and `LATITUDE` to `startpoint` as `POINT(longitude, latitude)`. Gold Creek uses its GeoJSON point geometry because its coordinate attributes are outside the valid degree ranges. The import leaves `area_id`, `season`, `difficulty`, and `distance` null.
+
+## Hunting Access Import
+
+Run `group-01-import-hunting-access.sql` to create `project_g01.HuntingAccess` and import all 66 features. The script maps `LABEL` to `name`, `CLASS` to `description`, and `ENDDATE` to `season`, preserving date strings and `Year-long` as text. The GeoJSON point geometry supplies `startpoint` as `POINT(longitude, latitude)`. The import leaves `area_id`, `difficulty`, and `distance` null.

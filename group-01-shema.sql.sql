@@ -38,6 +38,28 @@ CREATE TABLE Trail (
     startpoint POINT
 );
 
+CREATE TABLE FishingAccess (
+    fishing_access_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    area_id BIGINT REFERENCES RecreationArea(area_id),
+    name text,
+    description text,
+    season text,
+    difficulty text CHECK (difficulty in ('easy', 'moderate', 'difficult')),
+    distance FLOAT,
+    startpoint POINT
+);
+
+CREATE TABLE HuntingAccess (
+    hunting_access_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    area_id BIGINT REFERENCES RecreationArea(area_id),
+    name text,
+    description text,
+    season text,
+    difficulty text CHECK (difficulty in ('easy', 'moderate', 'difficult')),
+    distance FLOAT,
+    startpoint POINT
+);
+
 CREATE TABLE CampingSite (
     site_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     area_id BIGINT REFERENCES RecreationArea(area_id),

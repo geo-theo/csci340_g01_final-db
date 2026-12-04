@@ -1,7 +1,7 @@
 INSERT INTO project_g01.Activity (activity_name, activity_description, permit_type)
 VALUES (
-    'Hiking',
-    'Walking on trails by foot.',
+    'Camping',
+    'Camping at designated sites.',
     NULL
 )
 RETURNING *;
