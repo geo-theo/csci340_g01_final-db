@@ -100,3 +100,13 @@ Run `group-01-import-hunting-access.sql` to create `project_g01.HuntingAccess` a
 Run `group-01-import-recreation-areas.sql` to seed four recreation areas and their managing agencies. The three supplied boundary files were dissolved separately with all polygon features included. `recreation-area-boundaries.geojson` contains one geometry per mapped area and preserves holes and disconnected parts. Acreage uses the WGS 84 ellipsoid, and each representative latitude and longitude comes from a randomly selected exterior boundary vertex.
 
 Federal Land is linked to the Federal Government agency as the fallback record. Its acreage and coordinates are null because it has no supplied boundary.
+
+## Trail Area Assignment
+
+Run `group-01-assign-trail-areas.sql` after importing the trails and recreation areas. It fills missing `Trail.area_id` values by matching imported start points to the dissolved boundaries. Where boundaries overlap, the assignment uses State Parks first, Missoula Parks & Recreation second, and County Parks third. Starts outside all three boundaries go to Federal Land. The script looks up the IDs by recreation area and agency name.
+
+## Recreation Area Activity Import
+
+Run `group-01-import-recreation-area-activities.sql` after `group-01-import-recreation-areas.sql`. To include the optional campus sample on a fresh database, run `group-01-data-entry.sql` before the two imports. The activity import adds Camping, Fishing, Hiking, and Hunting to `Activity` where missing, then fills `RecreationAreaActivity` with every possible pair of existing areas and activities as sample data. The four imported areas produce 16 pairs with these activities. Including the campus sample produces 20.
+
+New links have `NULL` seasons. Rerunning the script adds missing pairs and preserves existing links and their seasons. The links represent possible combinations for testing.
