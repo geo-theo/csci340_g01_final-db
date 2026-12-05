@@ -1,112 +1,50 @@
-# Recreation Database Summary
+# Recreation Database
 
-## Overview
+## Build the demo
 
-This PostgreSQL database describes recreation areas, their managing agencies, trails, fishing and hunting access sites, campsites, activities, and permits. It follows the updated ER diagram, which removes the Customer entity and the purchases relationship.
+Use a PostgreSQL database for the exercise. If `project_g01` has yet to be provisioned, run `CREATE SCHEMA project_g01;` once as the database owner. On a course server, use the schema assigned to Group 01.
 
-The schema contains **14 tables, including eleven entity tables and three association tables**. The DDL runs inside a transaction using `BEGIN` and `COMMIT`.
+Run this command from the repository root using your database name in place of `your_database`.
 
-## Entity Tables
+```powershell
+psql -X -v ON_ERROR_STOP=1 -d your_database -f group-01-shema.sql.sql -f group-01-data-entry.sql
+```
 
-| Table | Purpose and main attributes | Connections |
+[The schema](../group-01-shema.sql.sql) creates the 14 tables. [The demo script](../group-01-data-entry.sql) replaces all rows in those tables and restarts their IDs in one transaction. To reset the demo on a database with the current tables already installed, run only the demo script. Use a fresh database to pick up changes to the table definitions from an older build.
+
+The fictional dataset has 252 rows across all 14 tables. It includes 5 agencies, 10 recreation areas, 24 trails, 12 fishing access sites, 8 hunting access sites, 12 campsites, 9 activities, and 27 permits. Every cell has a value, including nullable fields. Coordinates are entered as longitude followed by latitude, and trail and access distances are in miles. The older import scripts and boundary file are available as source references.
+
+## How the tables connect
+
+The [ER diagram](ER-Diagram.png) describes the core recreation and permit relationships. The schema also includes fishing and hunting access points.
+
+| Relationship | Implementation | Demo example |
 | --- | --- | --- |
-| ManagingAgency | Agency ID, name, type, website, and email. | Manages recreation areas and issues permits. |
-| RecreationArea | Area ID, name, acreage, description, latitude, and longitude. | Optionally references one managing agency. |
-| Trail | Trail ID, name, description, season, difficulty, distance, and start point. | Optionally references one recreation area. |
-| FishingAccess | Fishing access ID, name, boat facility description, season, difficulty, distance, and start point. | Optionally references one recreation area. |
-| HuntingAccess | Hunting access ID, name, access class description, season, difficulty, distance, and start point. | Optionally references one recreation area. |
-| CampingSite | Site ID, name, description, season, start date, and end date. | Optionally references one recreation area. |
-| Activity | Activity ID, name, description, and permit type text. | Connects to areas and permits through association tables. |
-| Permit | Permit ID, issuing agency, start date, end date, and cost. | Optionally references one managing agency; connects to areas and activities. |
-| HuntingTag | Permit ID, animal, and bag limit. | Extends an existing Permit. |
-| FishingLicense | Permit ID and catch limit. | Extends an existing Permit. |
-| CampingPermit | Permit ID, campsite ID, and allowed vehicle count. | Extends an existing Permit and optionally references one campsite. |
+| An agency manages recreation areas and issues permits. | Required `agency_id` on `RecreationArea` and `Permit`. | High Basin Parks District manages Juniper Basin Preserve and Silverfen Reservoir and issues season and day fishing licenses. |
+| An area contains trails and access points and hosts campsites. | `area_id` on `Trail`, `FishingAccess`, `HuntingAccess`, and `CampingSite`. | Juniper Basin has three trails, a fishing access point, and two campsites. Alderwash has two hunting access points. |
+| Areas offer activities. | `RecreationAreaActivity` stores one row per area and activity, with a season. | Silverfen offers boat fishing in summer. Juniper Basin offers shore fishing. |
+| Permits are valid for areas. | `RecreationAreaPermit` links permits and areas. | The season fishing license covers Juniper Basin and Silverfen. The day license covers Silverfen. |
+| Activities require permits. | `ActivityPermit` links activities and permits. | Some fishing licenses cover both shore and boat fishing where offered. Hiking is available without permits. |
+| Permits can have subtype details. | `HuntingTag`, `FishingLicense`, and `CampingPermit` each use the parent `permit_id`. | The demo includes six hunting tags, eight fishing licenses, nine camping permits, and four general day-use permits. |
+| A campsite may require a camping permit. | `CampingPermit.site_id` references `CampingSite` and is unique. | Juniper Creek Camp has a permit. Silverfen Walk-In Camp has no campsite permit. |
 
-The eight main entity tables generate their own `BIGINT` primary keys. The three permit subtype tables reuse their parent permit's ID as both a primary key and a foreign key; they do not generate separate IDs.
+The three association tables use both foreign keys together as their primary key. This keeps each pair unique. Permit and campsite date ranges must run in chronological order. Costs, limits, and allowed vehicle counts must be nonnegative. The general day-use permits use the base `Permit` table. Their activity links identify whether they cover paddling or mountain biking.
 
-## Relationships
+## Try the relationships
 
-| Relationship | Implementation | Cardinality supported |
-| --- | --- | --- |
-| RecreationArea managed_by ManagingAgency | `RecreationArea.agency_id` | One agency can manage many areas; each area may reference one agency. |
-| RecreationArea contains Trail | `Trail.area_id` | One area can contain many trails; each trail may reference one area. |
-| RecreationArea contains FishingAccess | `FishingAccess.area_id` | One area can contain many fishing access sites. Each site may reference one area. |
-| RecreationArea contains HuntingAccess | `HuntingAccess.area_id` | One area can contain many hunting access sites. Each site may reference one area. |
-| RecreationArea hosts CampingSite | `CampingSite.area_id` | One area can host many sites; each site may reference one area. |
-| ManagingAgency issues Permit | `Permit.agency_id` | One agency can issue many permits; each permit may reference one agency. |
-| RecreationArea offers Activity | `RecreationAreaActivity` | Many-to-many; `season` describes availability for an area–activity pair. |
-| Permit valid_for RecreationArea | `RecreationAreaPermit` | Many-to-many. |
-| Activity requires Permit | `ActivityPermit` | Many-to-many. |
-| CampingPermit associated with CampingSite | `CampingPermit.site_id` | One site can have many permits; each camping permit may reference one site. |
+This query joins the three association tables to show permit options for the activities each area offers.
 
-Each association table has a composite primary key made from its two foreign keys. This prevents duplicate links. `RecreationAreaActivity` stores one row per area–activity pair, with an optional season text value.
+```sql
+SELECT area.area_name, activity.activity_name, offer.season,
+       permit.starts_at, permit.ends_at, permit.permit_cost
+FROM project_g01.RecreationAreaActivity AS offer
+JOIN project_g01.RecreationArea AS area ON area.area_id = offer.area_id
+JOIN project_g01.Activity AS activity ON activity.activity_id = offer.activity_id
+JOIN project_g01.ActivityPermit AS requirement ON requirement.activity_id = offer.activity_id
+JOIN project_g01.RecreationAreaPermit AS coverage
+    ON coverage.permit_id = requirement.permit_id AND coverage.area_id = offer.area_id
+JOIN project_g01.Permit AS permit ON permit.permit_id = coverage.permit_id
+ORDER BY area.area_name, activity.activity_name, permit.starts_at;
+```
 
-## Recent Edits
-
-- Extended the corrected three-table schema with CampingSite, Activity, Permit, HuntingTag, FishingLicense, and CampingPermit.
-- Added the three association tables for offers, valid_for, and activity permit requirements.
-- Added the issuing agency foreign key to Permit.
-- Replaced the starter's campsite name text in CampingPermit with a campsite foreign key.
-- Used `BIGINT` consistently for permit subtype IDs.
-- Included campsite season and activity permit type from the diagram, plus season on the offers relationship.
-- Added checks for campsite dates, permit dates and cost, hunting and fishing limits, and allowed vehicle counts.
-- Retained the earlier corrections: ManagingAgency is created before RecreationArea, trailing commas are removed, and Trail has a `BIGINT` recreation-area foreign key.
-
-## Constraints and Design Decisions
-
-- All explicit `NOT NULL` constraints have been removed so incomplete records can be entered and completed later. Primary-key columns, including association-table keys, still require values.
-- Foreign keys require referenced records to exist when a non-null ID is supplied; optional foreign keys may be null.
-- For an existing database, execute `group-01-allow-incomplete-records.sql`. Editing the CREATE TABLE file alone does not change existing tables. The migration preserves records, foreign keys, primary keys, and checks.
-- Permit and campsite end dates must be on or after their start dates.
-- Permit costs, bag limits, catch limits, and vehicle counts must be nonnegative.
-- Trail difficulty accepts `easy`, `moderate`, or `difficult`; it can also be null because it is not marked `NOT NULL`.
-- Permit subtype records must reference an existing Permit. The schema does not require every permit to have a subtype or prevent a permit from appearing in multiple subtype tables.
-- `Activity.permit_type` is descriptive text; actual links to Permit records are stored in ActivityPermit.
-- A campsite may have multiple camping permits. The diagram's arrow should be revised to match this implementation. The schema does not prevent overlapping permit dates at a campsite.
-- Customer records and purchases are outside the updated design.
-
-## Validation Performed
-
-The completed DDL was executed successfully using PGlite, an embedded PostgreSQL runtime, in a temporary test environment.
-
-- All 12 tables were created.
-- Valid sample records were inserted into every table.
-- Relationship joins returned the expected result.
-- Multiple camping permits could reference the same campsite.
-- All 17 invalid-data checks passed: eight invalid foreign-key references, three duplicate association links, negative permit cost, reversed permit and campsite dates, and negative bag limits, catch limits, and vehicle counts were rejected.
-
-The sample records were used only for validation; they were not added to the schema file. This validation did not deploy the schema to a separate PostgreSQL server.
-
-## Nullability Update
-
-Removed all explicit `NOT NULL` declarations from the schema and added an ALTER TABLE migration for the existing database. Date, cost, limit, and difficulty checks remain in place and permit null values. Existing records are preserved. Earlier validation results above describe the original schema; the updated nullability was checked separately.
-
-## Trail Import
-
-Run `group-01-import-trails.sql` against `project_g01` to import the features from `Trail.geojson`. The script adds `Trail.startpoint` to an existing table and leaves `area_id` null for the later polygon match.
-
-The start point is stored as a PostgreSQL `POINT(longitude, latitude)` from the first coordinate of the line or the first part of a multipart line. `distance` stores the raw `Shape__Length` value. Blank text fields become null, and difficulty values are lowercased with `strenuous` mapped to `difficult`.
-
-## Fishing Access Import
-
-Run `group-01-import-fishing-access.sql` to create `project_g01.FishingAccess` and import the 337 fishing access sites. The script maps `NAME` to `name`, `BOAT_FAC` to `description`, and `LONGITUDE` and `LATITUDE` to `startpoint` as `POINT(longitude, latitude)`. Gold Creek uses its GeoJSON point geometry because its coordinate attributes are outside the valid degree ranges. The import leaves `area_id`, `season`, `difficulty`, and `distance` null.
-
-## Hunting Access Import
-
-Run `group-01-import-hunting-access.sql` to create `project_g01.HuntingAccess` and import all 66 features. The script maps `LABEL` to `name`, `CLASS` to `description`, and `ENDDATE` to `season`, preserving date strings and `Year-long` as text. The GeoJSON point geometry supplies `startpoint` as `POINT(longitude, latitude)`. The import leaves `area_id`, `difficulty`, and `distance` null.
-
-## Recreation Area Import
-
-Run `group-01-import-recreation-areas.sql` to seed four recreation areas and their managing agencies. The three supplied boundary files were dissolved separately with all polygon features included. `recreation-area-boundaries.geojson` contains one geometry per mapped area and preserves holes and disconnected parts. Acreage uses the WGS 84 ellipsoid, and each representative latitude and longitude comes from a randomly selected exterior boundary vertex.
-
-Federal Land is linked to the Federal Government agency as the fallback record. Its acreage and coordinates are null because it has no supplied boundary.
-
-## Trail Area Assignment
-
-Run `group-01-assign-trail-areas.sql` after importing the trails and recreation areas. It fills missing `Trail.area_id` values by matching imported start points to the dissolved boundaries. Where boundaries overlap, the assignment uses State Parks first, Missoula Parks & Recreation second, and County Parks third. Starts outside all three boundaries go to Federal Land. The script looks up the IDs by recreation area and agency name.
-
-## Recreation Area Activity Import
-
-Run `group-01-import-recreation-area-activities.sql` after `group-01-import-recreation-areas.sql`. To include the optional campus sample on a fresh database, run `group-01-data-entry.sql` before the two imports. The activity import adds Camping, Fishing, Hiking, and Hunting to `Activity` where missing, then fills `RecreationAreaActivity` with every possible pair of existing areas and activities as sample data. The four imported areas produce 16 pairs with these activities. Including the campus sample produces 20.
-
-New links have `NULL` seasons. Rerunning the script adds missing pairs and preserves existing links and their seasons. The links represent possible combinations for testing.
+The result has 41 rows across all 10 recreation areas, with permits dated from 2026 through 2028.

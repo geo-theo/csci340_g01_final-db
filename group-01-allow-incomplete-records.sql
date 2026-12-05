@@ -1,6 +1,7 @@
 -- Allow incomplete records in the existing project_g01 tables.
 -- Run this whole file once; existing records are preserved.
 -- Primary-key columns remain mandatory, including association-table keys.
+-- Recreation-area and permit agency links keep their existing constraints.
 
 BEGIN;
 
@@ -12,7 +13,6 @@ ALTER TABLE project_g01.ManagingAgency
 
 
 ALTER TABLE project_g01.RecreationArea
-    ALTER COLUMN agency_id DROP NOT NULL,
     ALTER COLUMN area_name DROP NOT NULL,
     ALTER COLUMN area_acres DROP NOT NULL,
     ALTER COLUMN latitude DROP NOT NULL,
@@ -33,7 +33,6 @@ ALTER TABLE project_g01.Activity
     ALTER COLUMN activity_name DROP NOT NULL;
 
 ALTER TABLE project_g01.Permit
-    ALTER COLUMN agency_id DROP NOT NULL,
     ALTER COLUMN starts_at DROP NOT NULL,
     ALTER COLUMN ends_at DROP NOT NULL,
     ALTER COLUMN permit_cost DROP NOT NULL;
