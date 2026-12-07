@@ -7,6 +7,118 @@ SET LOCAL search_path TO project_g01;
 
 -- Add your CREATE TABLE statements here, referenced tables first.
 
+-- Coordinates are written in longitude, latitude order.
+CREATE FUNCTION valid_coordinate_pair(coordinates JSONB)
+RETURNS BOOLEAN
+LANGUAGE SQL
+IMMUTABLE
+AS $$
+    SELECT CASE WHEN jsonb_typeof(coordinates) = 'array' THEN
+        jsonb_array_length(coordinates) = 2
+        AND jsonb_typeof(coordinates -> 0) = 'number'
+        AND jsonb_typeof(coordinates -> 1) = 'number'
+        AND (coordinates -> 0) BETWEEN '-180'::JSONB AND '180'::JSONB
+        AND (coordinates -> 1) BETWEEN '-90'::JSONB AND '90'::JSONB
+    ELSE FALSE END;
+$$;
+
+CREATE FUNCTION valid_feature_geometry(
+    kind TEXT, start_point POINT, end_point POINT, coordinates JSONB
+)
+RETURNS BOOLEAN
+LANGUAGE PLPGSQL
+IMMUTABLE
+AS $$
+DECLARE
+    first_vertex JSONB;
+    last_vertex JSONB;
+    polygon_part JSONB;
+    ring JSONB;
+    vertex JSONB;
+BEGIN
+    IF jsonb_typeof(coordinates) IS DISTINCT FROM 'array' THEN
+        RETURN FALSE;
+    END IF;
+
+    CASE kind
+        WHEN 'point' THEN
+            IF NOT project_g01.valid_coordinate_pair(coordinates) THEN
+                RETURN FALSE;
+            END IF;
+            first_vertex := coordinates;
+            last_vertex := coordinates;
+        WHEN 'line' THEN
+            IF jsonb_array_length(coordinates) = 0 THEN
+                RETURN FALSE;
+            END IF;
+            FOR vertex IN SELECT value FROM jsonb_array_elements(coordinates) LOOP
+                IF NOT project_g01.valid_coordinate_pair(vertex) THEN
+                    RETURN FALSE;
+                END IF;
+            END LOOP;
+            first_vertex := coordinates -> 0;
+            -- Older trail records may contain only their starting vertex.
+            IF jsonb_array_length(coordinates) > 1 THEN
+                last_vertex := coordinates -> -1;
+            END IF;
+        WHEN 'polygon' THEN
+            IF start_point IS NOT NULL OR end_point IS NOT NULL
+               OR jsonb_array_length(coordinates) = 0 THEN
+                RETURN FALSE;
+            END IF;
+            FOR polygon_part IN SELECT value FROM jsonb_array_elements(coordinates) LOOP
+                IF jsonb_typeof(polygon_part) IS DISTINCT FROM 'array' THEN
+                    RETURN FALSE;
+                END IF;
+                IF jsonb_array_length(polygon_part) = 0 THEN
+                    RETURN FALSE;
+                END IF;
+                FOR ring IN SELECT value FROM jsonb_array_elements(polygon_part) LOOP
+                    IF jsonb_typeof(ring) IS DISTINCT FROM 'array' THEN
+                        RETURN FALSE;
+                    END IF;
+                    IF jsonb_array_length(ring) < 4 OR (ring -> 0) <> (ring -> -1) THEN
+                        RETURN FALSE;
+                    END IF;
+                    FOR vertex IN SELECT value FROM jsonb_array_elements(ring) LOOP
+                        IF NOT project_g01.valid_coordinate_pair(vertex) THEN
+                            RETURN FALSE;
+                        END IF;
+                    END LOOP;
+                END LOOP;
+            END LOOP;
+            RETURN TRUE;
+        ELSE
+            RETURN FALSE;
+    END CASE;
+
+    IF (start_point[0], start_point[1]) IS DISTINCT FROM
+       ((first_vertex ->> 0)::FLOAT, (first_vertex ->> 1)::FLOAT) THEN
+        RETURN FALSE;
+    END IF;
+    IF last_vertex IS NULL THEN
+        RETURN end_point IS NULL;
+    END IF;
+    RETURN (end_point[0], end_point[1]) IS NOT DISTINCT FROM
+           ((last_vertex ->> 0)::FLOAT, (last_vertex ->> 1)::FLOAT);
+END;
+$$;
+
+CREATE TABLE FeatureGeometry (
+    geometry_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    geometry_type TEXT NOT NULL CHECK (geometry_type IN ('point', 'line', 'polygon')),
+    startpoint POINT,
+    endpoint POINT,
+    latlon_points JSONB NOT NULL,
+    area_acres REAL,
+    distance FLOAT,
+    CONSTRAINT geometry_area_acres_check CHECK (area_acres >= 0 AND area_acres < 'Infinity'::REAL),
+    CONSTRAINT geometry_distance_check CHECK (distance >= 0 AND distance < 'Infinity'::FLOAT),
+    CONSTRAINT geometry_shape_check CHECK (
+        valid_feature_geometry(geometry_type, startpoint, endpoint, latlon_points) IS TRUE
+    )
+);
+
 CREATE TABLE ManagingAgency (
     agency_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     agency_name text, 
@@ -19,55 +131,47 @@ CREATE TABLE ManagingAgency (
 CREATE TABLE RecreationArea (
     area_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     agency_id BIGINT NOT NULL REFERENCES ManagingAgency(agency_id),
+    geometry_id BIGINT REFERENCES FeatureGeometry(geometry_id),
     area_name text,
-    area_acres real,
-    area_description text,
-    latitude real,
-    longitude real
+    area_description text
 );
--- no need for lat/lon, no need for acres... basically any geographic measurement can be calculated
--- ID, name, description, season, startpoint
-
-
 
 CREATE TABLE Trail (
     trail_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     area_id BIGINT REFERENCES RecreationArea(area_id),
+    geometry_id BIGINT REFERENCES FeatureGeometry(geometry_id),
     trail_name text,
     trail_description text,
     trail_season text,
-    difficulty text CHECK (difficulty in ('easy', 'moderate', 'difficult')),
-    distance FLOAT,
-    startpoint POINT
+    difficulty text CHECK (difficulty in ('easy', 'moderate', 'difficult'))
 );
 
 CREATE TABLE FishingAccess (
     fishing_access_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     area_id BIGINT REFERENCES RecreationArea(area_id),
+    geometry_id BIGINT REFERENCES FeatureGeometry(geometry_id),
     name text,
     description text,
     season text,
-    difficulty text CHECK (difficulty in ('easy', 'moderate', 'difficult')),
-    distance FLOAT,
-    startpoint POINT
+    difficulty text CHECK (difficulty in ('easy', 'moderate', 'difficult'))
 );
 -- Creates is a relationship; permit_id BIGINT PRIMARY KEY REFERENCES area(area_id),
 
 CREATE TABLE HuntingAccess (
     hunting_access_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     area_id BIGINT REFERENCES RecreationArea(area_id),
+    geometry_id BIGINT REFERENCES FeatureGeometry(geometry_id),
     name text,
     description text,
     season text,
-    difficulty text CHECK (difficulty in ('easy', 'moderate', 'difficult')),
-    distance FLOAT,
-    startpoint POINT
+    difficulty text CHECK (difficulty in ('easy', 'moderate', 'difficult'))
 );
 -- Creaes is a relationship; permit_id BIGINT PRIMARY KEY REFERENCES area(area_id),
 
 CREATE TABLE CampingSite (
     site_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     area_id BIGINT REFERENCES RecreationArea(area_id),
+    geometry_id BIGINT REFERENCES FeatureGeometry(geometry_id),
     site_name TEXT,
     site_description TEXT,
     season TEXT,
@@ -80,10 +184,8 @@ CREATE TABLE CampingSite (
 CREATE TABLE Activity (
     activity_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     activity_name TEXT,
-    activity_description TEXT,
-    permit_type TEXT
+    activity_description TEXT
 );
--- make permit type binary
 
 CREATE TABLE Permit (
     permit_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

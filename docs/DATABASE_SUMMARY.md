@@ -10,9 +10,15 @@ Run this command from the repository root using your database name in place of `
 psql -X -v ON_ERROR_STOP=1 -d your_database -f group-01-shema.sql.sql -f group-01-data-entry.sql
 ```
 
-[The schema](../group-01-shema.sql.sql) creates the 14 tables. [The demo script](../group-01-data-entry.sql) replaces all rows in those tables and restarts their IDs in one transaction. To reset the demo on a database with the current tables already installed, run only the demo script. Use a fresh database to pick up changes to the table definitions from an older build.
+[The schema](../group-01-shema.sql.sql) creates the 15 tables. [The demo script](../group-01-data-entry.sql) replaces all rows in those tables and restarts their IDs in one transaction. To reset the demo on a database with the current tables already installed, run only the demo script. To keep existing records, run the [geometry upgrade script](../group-01-move-coordinates-to-geometry.sql) instead. It moves coordinates, acreage, and distances into `FeatureGeometry` and rolls back if it finds conflicting values.
 
-The fictional dataset has 252 rows across all 14 tables. It includes 5 agencies, 10 recreation areas, 24 trails, 12 fishing access sites, 8 hunting access sites, 12 campsites, 9 activities, and 27 permits. Every cell has a value, including nullable fields. Coordinates are entered as longitude followed by latitude, and trail and access distances are in miles. The older import scripts and boundary file are available as source references.
+The fictional dataset has 318 rows across all 15 tables. It includes 5 agencies, 10 recreation areas, 24 trails, 12 fishing access sites, 8 hunting access sites, 12 campsites, 9 activities, 27 permits, and 66 geometry records. Demo acreage is estimated from each boundary and rounded to the nearest acre. Trail mileage is estimated along each route and rounded to the nearest tenth. Access distances are approach distances in miles. The older trail import retains the source `Shape__Length` values.
+
+To remove the old activity permit label from an existing database while preserving its rows, run this statement once.
+
+```sql
+ALTER TABLE project_g01.Activity DROP COLUMN IF EXISTS permit_type;
+```
 
 ## How the tables connect
 
@@ -22,6 +28,7 @@ The [ER diagram](ER-Diagram.png) describes the core recreation and permit relati
 | --- | --- | --- |
 | An agency manages recreation areas and issues permits. | Required `agency_id` on `RecreationArea` and `Permit`. | High Basin Parks District manages Juniper Basin Preserve and Silverfen Reservoir and issues season and day fishing licenses. |
 | An area contains trails and access points and hosts campsites. | `area_id` on `Trail`, `FishingAccess`, `HuntingAccess`, and `CampingSite`. | Juniper Basin has three trails, a fishing access point, and two campsites. Alderwash has two hunting access points. |
+| A recreation feature can have a mapped shape. | `geometry_id` on each area, trail, access point, and campsite links to `FeatureGeometry`. | Juniper Creek Loop has a line, Juniper Creek Camp has a point, and Willowfen Marsh has a boundary with two pieces. |
 | Areas offer activities. | `RecreationAreaActivity` stores one row per area and activity, with a season. | Silverfen offers boat fishing in summer. Juniper Basin offers shore fishing. |
 | Permits are valid for areas. | `RecreationAreaPermit` links permits and areas. | The season fishing license covers Juniper Basin and Silverfen. The day license covers Silverfen. |
 | Activities require permits. | `ActivityPermit` links activities and permits. | Some fishing licenses cover both shore and boat fishing where offered. Hiking is available without permits. |
@@ -29,6 +36,18 @@ The [ER diagram](ER-Diagram.png) describes the core recreation and permit relati
 | A campsite may require a camping permit. | `CampingPermit.site_id` references `CampingSite` and is unique. | Juniper Creek Camp has a permit. Silverfen Walk-In Camp has no campsite permit. |
 
 The three association tables use both foreign keys together as their primary key. This keeps each pair unique. Permit and campsite date ranges must run in chronological order. Costs, limits, and allowed vehicle counts must be nonnegative. The general day-use permits use the base `Permit` table. Their activity links identify whether they cover paddling or mountain biking.
+
+## Geometry
+
+The `latlon_points` JSON array stores coordinates in longitude, latitude order.
+
+| Geometry type | Coordinate layout | Endpoints |
+| --- | --- | --- |
+| `point` | One coordinate pair | Both equal the point |
+| `line` | A list of coordinate pairs in trail order | First and last vertices, equal for a loop |
+| `polygon` | A list of polygons, each a list of closed rings | Both are `NULL` |
+
+Coordinates, acreage, and distances are stored in `FeatureGeometry`. The [location queries](../group-01-location-questions.sql) read them through `geometry_id`. The older area import supplies a sampled boundary point, and the older trail import supplies one line vertex and leaves the endpoint unknown.
 
 ## Try the relationships
 
