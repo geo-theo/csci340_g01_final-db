@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recreation Database Map</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+  <style>
+    body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; }
+    #map { height: 100vh; height: 100dvh; background: #1b2934; }
+    #map .leaflet-tile-pane { filter: brightness(50%); }
+    #map .leaflet-top.leaflet-left { top: 2.5rem; }
+    .map-home {
+      position: absolute;
+      z-index: 1000;
+      top: 10px;
+      left: 10px;
+      padding: .4rem .65rem;
+      border-radius: .25rem;
+      background: #173b4d;
+      color: #fff;
+      font-size: .875rem;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .map-home:hover { background: #247487; }
+    .map-home:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    #map-status {
+      position: absolute;
+      z-index: 1000;
+      top: 1rem;
+      left: 50%;
+      transform: translateX(-50%);
+      margin: 0;
+      padding: .5rem .75rem;
+      border-radius: .25rem;
+      background: #fff;
+      color: #21313a;
+    }
+    .agency-legend {
+      max-width: 55vw;
+      max-height: 40vh;
+      overflow: auto;
+      padding: .45rem .6rem;
+      border: 2px solid rgb(0 0 0 / 20%);
+      border-radius: .35rem;
+      background: #fff;
+      background-clip: padding-box;
+      color: #21313a;
+    }
+    .agency-legend h2 { margin: 0 0 .25rem; font-size: .875rem; }
+    .agency-legend ul { margin: 0; padding: 0; list-style: none; }
+    .agency-legend li { display: flex; align-items: baseline; gap: .4rem; padding-block: .1rem; }
+    .agency-swatch { flex: 0 0 .8em; height: .8em; border: 1px solid #21313a; border-radius: .15em; }
+    .feature-popup { width: min(19rem, calc(100vw - 3.5rem)); }
+    .feature-popup h2 { margin: 0 0 .5rem; font-size: 1rem; }
+    .feature-popup dl { display: grid; grid-template-columns: minmax(0, .75fr) minmax(0, 1fr); gap: .25rem .75rem; margin: 0; }
+    .feature-popup dt { font-weight: 600; }
+    .feature-popup dd { margin: 0; overflow-wrap: anywhere; }
+    .feature-popup ul { margin: 0; padding-inline-start: 1rem; }
+  </style>
+</head>
+<body>
+  <a class="map-home" href="index.html">Back to home</a>
+  <div id="map" role="region" aria-label="Western Montana recreation map"></div>
+  <p id="map-status" role="status">Loading map…</p>
+  <noscript>This map requires JavaScript.</noscript>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+  <script>
+    const categories = [
+      { id: 'areas', label: 'Recreation areas' },
+      { id: 'trails', label: 'Trails' },
+      { id: 'fishing', label: 'Fishing access' },
+      { id: 'hunting', label: 'Hunting access' },
+      { id: 'campgrounds', label: 'Campgrounds' }
+    ];
+    const agencyColors = {
+      1: '#55bfff', // City of Missoula P&R
+      2: '#ff9d43', // Missoula County
+      3: '#ef85d9', // CSKT
+      4: '#4de3bf', // Montana FWP
+      5: '#ffd651', // US Fish & Wildlife Service
+      6: '#a6df62', // US Forest Service
+      7: '#ac98ff'  // University of Montana
+    };
+    const mapStatus = document.querySelector('#map-status');
+    const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+    const distance = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+    const dates = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+
+    function agencyColor(id) {
+      return agencyColors[id] ?? '#f5f5f5';
+    }
+
+    function addAgencyLegend(map, features) {
+      const agencies = new Map(features.map(({ properties }) => [properties.agencyId, properties.agency]));
+      const legend = L.control({ position: 'topright' });
+      legend.onAdd = () => {
+        const panel = L.DomUtil.create('section', 'agency-legend');
+        const heading = L.DomUtil.create('h2', '', panel);
+        heading.textContent = 'Managing agency';
+        const list = L.DomUtil.create('ul', '', panel);
+        for (const [id, name] of [...agencies].sort(([left], [right]) => left - right)) {
+          const item = L.DomUtil.create('li', '', list);
+          const swatch = L.DomUtil.create('span', 'agency-swatch', item);
+          swatch.setAttribute('aria-hidden', 'true');
+          swatch.style.backgroundColor = agencyColor(id);
+          item.append(name);
+        }
+        L.DomEvent.disableClickPropagation(panel);
+        L.DomEvent.disableScrollPropagation(panel);
+        return panel;
+      };
+      legend.addTo(map);
+    }
+
+    function featurePopup(details) {
+      const popup = L.DomUtil.create('div', 'feature-popup');
+      L.DomUtil.create('h2', '', popup).textContent = details.name;
+      const fields = L.DomUtil.create('dl', '', popup);
+
+      function addField(label, value) {
+        L.DomUtil.create('dt', '', fields).textContent = label;
+        L.DomUtil.create('dd', '', fields).append(value);
+      }
+
+      addField('Managing agency', details.agency);
+      if (details.layer !== 'areas') addField('Recreation area', details.area);
+      if (details.season) {
+        const { name, yearRound, opens, closes } = details.season;
+        const season = yearRound ? 'Year-round' : name + ' · ' + dates.formatRange(new Date(opens), new Date(closes));
+        addField('Recorded season', season);
+      }
+      if (details.activities?.length) addField('Activities', details.activities.join(', '));
+      if (details.areaHectares != null) addField('Area', details.areaHectares.toLocaleString('en-US') + ' ha');
+      if (details.distanceKm != null) addField('Route length', distance.format(details.distanceKm) + ' km');
+      if (details.difficulty != null) addField('Difficulty', details.difficulty + ' / 3');
+      if (details.offLeash != null) addField('Off-leash dogs', details.offLeash ? 'Yes' : 'No');
+      if (details.campsites != null) addField('Campsites', String(details.campsites));
+      if (details.vehiclesPerReservation != null) addField('Vehicles per reservation', String(details.vehiclesPerReservation));
+      if (details.nightlyFee != null) addField('Nightly fee', currency.format(details.nightlyFee) + ' per reservation');
+      if (details.permits?.length) {
+        if (details.permits.length === 1 && details.permits[0].name === 'No Permit Required') {
+          addField('Permits', details.permits[0].name);
+        } else {
+          const list = L.DomUtil.create('ul');
+          for (const { name, cost } of details.permits) {
+            L.DomUtil.create('li', '', list).textContent = name + ' · ' + currency.format(cost);
+          }
+          addField('Permits', list);
+          if (details.permits.length > 1) {
+            addField('Total permit cost', currency.format(details.permits.reduce((total, permit) => total + permit.cost, 0)));
+          }
+        }
+      }
+      return popup;
+    }
+
+    function featureStyle(feature) {
+      const color = agencyColor(feature.properties.agencyId);
+      if (feature.geometry.type === 'Point') {
+        return { color: '#21313a', weight: 1, fillColor: color, fillOpacity: 1 };
+      }
+      return { color, weight: 2.5, fillColor: color, fillOpacity: .18 };
+    }
+
+    async function showMap() {
+      if (!window.L) {
+        mapStatus.textContent = 'The map library could not load.';
+        return;
+      }
+
+      const map = L.map('map').setView([46.87, -114.01], 8);
+      L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19,
+        attribution: '<a href="https://goto.arcgisonline.com/maps/World_Imagery">Esri World Imagery</a> · Esri, Vantor, Earthstar Geographics, and the GIS User Community'
+      }).addTo(map);
+
+      try {
+        const response = await fetch('data/recreation.geojson');
+        if (!response.ok) throw new Error('GeoJSON request returned HTTP ' + response.status);
+        const features = await response.json();
+        const bounds = L.latLngBounds([]);
+        const overlays = {};
+
+        for (const { id, label } of categories) {
+          const layer = L.geoJSON(features, {
+            filter: feature => feature.properties.layer === id,
+            style: featureStyle,
+            pointToLayer: (_, position) => L.circleMarker(position, { radius: 5 }),
+            onEachFeature: (feature, shape) => {
+              const popup = L.popup({ maxWidth: 320, autoPanPadding: [12, 12] });
+              popup.setContent(() => {
+                const container = map.getContainer();
+                const legend = container.querySelector('.agency-legend');
+                const { x: width, y: height } = map.getSize();
+                // Leave room below the controls when a popup spans most of the map's width.
+                const top = width <= 680 && legend
+                  ? Math.min(legend.getBoundingClientRect().bottom - container.getBoundingClientRect().top + 12, height - 140)
+                  : 12;
+                popup.options.autoPanPaddingTopLeft = L.point(12, top);
+                popup.options.maxHeight = Math.min(300, height - top - 64);
+                return featurePopup(feature.properties);
+              });
+              shape.bindPopup(popup);
+            }
+          }).addTo(map);
+
+          bounds.extend(layer.getBounds());
+          overlays[label] = layer;
+        }
+
+        L.control.layers(null, overlays, { collapsed: false }).addTo(map);
+        addAgencyLegend(map, features.features);
+        if (bounds.isValid()) map.fitBounds(bounds, { padding: [20, 20] });
+        mapStatus.hidden = true;
+      } catch (error) {
+        mapStatus.textContent = 'The recreation layers could not load.';
+        console.error(error);
+      }
+    }
+
+    showMap();
+  </script>
+</body>
+</html>
