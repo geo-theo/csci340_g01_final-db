@@ -70,28 +70,62 @@
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
   <script>
     const categories = [
-      { id: 'areas', label: 'Recreation areas' },
-      { id: 'trails', label: 'Trails' },
-      { id: 'fishing', label: 'Fishing access' },
-      { id: 'hunting', label: 'Hunting access' },
-      { id: 'campgrounds', label: 'Campgrounds' }
+      { id: 'areas', label: 'Recreation areas', pane: 'overlayPane' },
+      { id: 'trails', label: 'Trails', pane: 'trails' },
+      { id: 'fishing', label: 'Fishing access', pane: 'accessPoints' },
+      { id: 'hunting', label: 'Hunting access', pane: 'accessPoints' },
+      { id: 'campgrounds', label: 'Campgrounds', pane: 'accessPoints' }
     ];
-    const agencyColors = {
-      1: '#55bfff', // City of Missoula P&R
-      2: '#ff9d43', // Missoula County
-      3: '#ef85d9', // CSKT
-      4: '#4de3bf', // Montana FWP
-      5: '#ffd651', // US Fish & Wildlife Service
-      6: '#a6df62', // US Forest Service
-      7: '#ac98ff'  // University of Montana
+    const agencyStyles = {
+      1: { color: '#55bfff', hatchAngle: 0 },   // City of Missoula P&R
+      2: { color: '#ff9d43', hatchAngle: 25 },  // Missoula County
+      3: { color: '#ef85d9', hatchAngle: 50 },  // CSKT
+      4: { color: '#4de3bf', hatchAngle: 75 },  // Montana FWP
+      5: { color: '#ffd651', hatchAngle: 100 }, // US Fish & Wildlife Service
+      6: { color: '#a6df62', hatchAngle: 125 }, // US Forest Service
+      7: { color: '#ac98ff', hatchAngle: 150 }  // University of Montana
     };
+    const defaultAgencyStyle = { color: '#f5f5f5', hatchAngle: 45 };
     const mapStatus = document.querySelector('#map-status');
     const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
     const distance = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
     const dates = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
 
-    function agencyColor(id) {
-      return agencyColors[id] ?? '#f5f5f5';
+    function agencyStyle(id) {
+      return agencyStyles[id] ?? defaultAgencyStyle;
+    }
+
+    function hatchId(color) {
+      return 'agency-hatch-' + color.slice(1);
+    }
+
+    function addPolygonHatches(container, features) {
+      const svg = L.SVG.create('svg');
+      svg.setAttribute('width', '0');
+      svg.setAttribute('height', '0');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.style.position = 'absolute';
+      const defs = L.SVG.create('defs');
+      svg.append(defs);
+
+      const styles = new Set(features.map(feature => agencyStyle(feature.properties.agencyId)));
+      for (const { color, hatchAngle } of styles) {
+        const pattern = L.SVG.create('pattern');
+        pattern.id = hatchId(color);
+        pattern.setAttribute('patternUnits', 'userSpaceOnUse');
+        pattern.setAttribute('width', '8');
+        pattern.setAttribute('height', '8');
+        pattern.setAttribute('patternTransform', 'rotate(' + hatchAngle + ')');
+
+        const stripe = L.SVG.create('path');
+        stripe.setAttribute('d', 'M4 0v8');
+        stripe.setAttribute('stroke', color);
+        stripe.setAttribute('stroke-width', '1.4');
+        pattern.append(stripe);
+        defs.append(pattern);
+      }
+
+      container.append(svg);
     }
 
     function addAgencyLegend(map, features) {
@@ -106,7 +140,7 @@
           const item = L.DomUtil.create('li', '', list);
           const swatch = L.DomUtil.create('span', 'agency-swatch', item);
           swatch.setAttribute('aria-hidden', 'true');
-          swatch.style.backgroundColor = agencyColor(id);
+          swatch.style.backgroundColor = agencyStyle(id).color;
           item.append(name);
         }
         L.DomEvent.disableClickPropagation(panel);
@@ -159,11 +193,34 @@
     }
 
     function featureStyle(feature) {
-      const color = agencyColor(feature.properties.agencyId);
-      if (feature.geometry.type === 'Point') {
+      const { color } = agencyStyle(feature.properties.agencyId);
+      const { type } = feature.geometry;
+      if (type === 'Point') {
         return { color: '#21313a', weight: 1, fillColor: color, fillOpacity: 1 };
       }
-      return { color, weight: 2.5, fillColor: color, fillOpacity: .18 };
+      if (type === 'Polygon' || type === 'MultiPolygon') {
+        return { stroke: false, fillColor: 'url(#' + hatchId(color) + ')', fillOpacity: .65 };
+      }
+      return { color, weight: 2.5 };
+    }
+
+    function addHitTarget(shape, targets) {
+      let target;
+      if (shape instanceof L.CircleMarker) {
+        target = L.circleMarker(shape.getLatLng(), {
+          pane: 'pointHitTargets', radius: 12, stroke: false, fillOpacity: 0,
+          bubblingMouseEvents: false
+        });
+      } else if (shape instanceof L.Polyline && !(shape instanceof L.Polygon)) {
+        target = L.polyline(shape.getLatLngs(), {
+          pane: 'trailHitTargets', weight: 20, opacity: 0, bubblingMouseEvents: false
+        });
+      } else {
+        return;
+      }
+
+      target.on('click', event => shape.openPopup(event.latlng));
+      targets.addLayer(target);
     }
 
     async function showMap() {
@@ -173,6 +230,11 @@
       }
 
       const map = L.map('map').setView([46.87, -114.01], 8);
+      // Visible features take priority over nearby hit targets, and both sit above the areas.
+      map.createPane('trailHitTargets').style.zIndex = 410;
+      map.createPane('pointHitTargets').style.zIndex = 420;
+      map.createPane('trails').style.zIndex = 430;
+      map.createPane('accessPoints').style.zIndex = 440;
       L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 19,
         attribution: '<a href="https://goto.arcgisonline.com/maps/World_Imagery">Esri World Imagery</a> · Esri, Vantor, Earthstar Geographics, and the GIS User Community'
@@ -182,14 +244,17 @@
         const response = await fetch('data/recreation.geojson');
         if (!response.ok) throw new Error('GeoJSON request returned HTTP ' + response.status);
         const features = await response.json();
+        addPolygonHatches(map.getContainer(), features.features);
         const bounds = L.latLngBounds([]);
         const overlays = {};
 
-        for (const { id, label } of categories) {
+        for (const { id, label, pane } of categories) {
+          const hitTargets = L.layerGroup();
           const layer = L.geoJSON(features, {
+            pane,
             filter: feature => feature.properties.layer === id,
             style: featureStyle,
-            pointToLayer: (_, position) => L.circleMarker(position, { radius: 5 }),
+            pointToLayer: (_, position) => L.circleMarker(position, { pane, radius: 5 }),
             onEachFeature: (feature, shape) => {
               const popup = L.popup({ maxWidth: 320, autoPanPadding: [12, 12] });
               popup.setContent(() => {
@@ -205,11 +270,12 @@
                 return featurePopup(feature.properties);
               });
               shape.bindPopup(popup);
+              addHitTarget(shape, hitTargets);
             }
-          }).addTo(map);
+          });
 
+          overlays[label] = L.layerGroup([layer, hitTargets]).addTo(map);
           bounds.extend(layer.getBounds());
-          overlays[label] = layer;
         }
 
         L.control.layers(null, overlays, { collapsed: false }).addTo(map);
