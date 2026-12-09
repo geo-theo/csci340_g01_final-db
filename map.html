@@ -53,7 +53,7 @@
     .agency-legend ul { margin: 0; padding: 0; list-style: none; }
     .agency-legend li { display: flex; align-items: baseline; gap: .4rem; padding-block: .1rem; }
     .agency-swatch { flex: 0 0 .8em; height: .8em; border: 1px solid #21313a; border-radius: .15em; }
-    .feature-popup { width: min(19rem, calc(100vw - 3.5rem)); }
+    .feature-popup { width: min(19rem, calc(100vw - 4.5rem)); }
     .feature-popup h2 { margin: 0 0 .5rem; font-size: 1rem; }
     .feature-popup dl { display: grid; grid-template-columns: minmax(0, .75fr) minmax(0, 1fr); gap: .25rem .75rem; margin: 0; }
     .feature-popup dt { font-weight: 600; }
@@ -198,10 +198,10 @@
                 const { x: width, y: height } = map.getSize();
                 // Leave room below the controls when a popup spans most of the map's width.
                 const top = width <= 680 && legend
-                  ? Math.min(legend.getBoundingClientRect().bottom - container.getBoundingClientRect().top + 12, height - 140)
+                  ? Math.max(12, Math.min(legend.getBoundingClientRect().bottom - container.getBoundingClientRect().top + 12, height - 140))
                   : 12;
                 popup.options.autoPanPaddingTopLeft = L.point(12, top);
-                popup.options.maxHeight = Math.min(300, height - top - 64);
+                popup.options.maxHeight = Math.max(60, Math.min(300, height - top - 64));
                 return featurePopup(feature.properties);
               });
               shape.bindPopup(popup);
@@ -214,7 +214,7 @@
 
         L.control.layers(null, overlays, { collapsed: false }).addTo(map);
         addAgencyLegend(map, features.features);
-        if (bounds.isValid()) map.fitBounds(bounds, { padding: [20, 20] });
+        if (bounds.isValid()) map.fitBounds(bounds, { padding: [20, 20], animate: false });
         mapStatus.hidden = true;
       } catch (error) {
         mapStatus.textContent = 'The recreation layers could not load.';
