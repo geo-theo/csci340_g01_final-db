@@ -51,14 +51,41 @@
     }
     .agency-legend h2 { margin: 0 0 .25rem; font-size: .875rem; }
     .agency-legend ul { margin: 0; padding: 0; list-style: none; }
-    .agency-legend li { display: flex; align-items: baseline; gap: .4rem; padding-block: .1rem; }
-    .agency-swatch { flex: 0 0 .8em; height: .8em; border: 1px solid #21313a; border-radius: .15em; }
+    .agency-legend li { display: flex; align-items: center; gap: .4rem; padding-block: .1rem; }
+    .agency-swatch { flex: none; width: 1.8rem; height: .85rem; border-radius: .15rem; background: #21313a; }
+    .map-symbol {
+      display: inline-block;
+      box-sizing: border-box;
+      width: .75rem;
+      height: .75rem;
+      margin-inline: .15rem .35rem;
+      vertical-align: -.08rem;
+      border: 1px solid #21313a;
+      background: var(--symbol-color, #708895);
+    }
+    .map-symbol-fishing { border-radius: 50%; }
+    .map-symbol-hunting { transform: rotate(45deg) scale(.8); }
+    .map-symbol-trails { height: .15rem; vertical-align: .2rem; border: 0; }
+    .map-symbol-areas {
+      border: 0;
+      background: repeating-linear-gradient(135deg, #708895 0 1px, transparent 1px 3px);
+    }
+    .map-point .map-symbol { display: block; width: 100%; height: 100%; margin: 0; }
+    .map-point.is-selected { outline: 2px solid #fff; outline-offset: 2px; border-radius: 50%; }
+    .map-trail.is-selected { stroke-width: 4.5px; filter: drop-shadow(0 0 1.5px #fff); }
+    .map-area.is-selected { fill-opacity: 1; }
     .feature-popup { width: min(19rem, calc(100vw - 4.5rem)); }
-    .feature-popup h2 { margin: 0 0 .5rem; font-size: 1rem; }
+    .feature-popup h2 { margin: 0 0 .15rem; font-size: 1rem; }
+    .feature-popup .popup-agency { display: flex; align-items: center; gap: .35rem; margin: 0; color: #465d69; }
+    .popup-agency-chip { flex: 0 0 .65rem; height: .65rem; border: 1px solid #21313a; border-radius: 50%; }
+    .popup-section { margin-top: .6rem; padding-top: .45rem; border-top: 1px solid #dee2e6; }
+    .popup-section h3 { margin: 0 0 .25rem; font-size: .82rem; color: #173b4d; }
     .feature-popup dl { display: grid; grid-template-columns: minmax(0, .75fr) minmax(0, 1fr); gap: .25rem .75rem; margin: 0; }
     .feature-popup dt { font-weight: 600; }
     .feature-popup dd { margin: 0; overflow-wrap: anywhere; }
     .feature-popup ul { margin: 0; padding-inline-start: 1rem; }
+    .feature-popup ul + dl { margin-top: .25rem; }
+    .feature-popup .permit-note { margin: 0; }
   </style>
 </head>
 <body>
@@ -97,6 +124,17 @@
 
     function hatchId(color) {
       return 'agency-hatch-' + color.slice(1);
+    }
+
+    function hatchFill(color) {
+      return 'url(#' + hatchId(color) + ')';
+    }
+
+    function mapSymbol(kind, color) {
+      const symbol = L.DomUtil.create('span', 'map-symbol map-symbol-' + kind);
+      symbol.setAttribute('aria-hidden', 'true');
+      if (color) symbol.style.setProperty('--symbol-color', color);
+      return symbol;
     }
 
     function addPolygonHatches(container, features) {
@@ -138,10 +176,15 @@
         const list = L.DomUtil.create('ul', '', panel);
         for (const [id, name] of [...agencies].sort(([left], [right]) => left - right)) {
           const item = L.DomUtil.create('li', '', list);
-          const swatch = L.DomUtil.create('span', 'agency-swatch', item);
+          const swatch = L.SVG.create('svg');
+          swatch.classList.add('agency-swatch');
           swatch.setAttribute('aria-hidden', 'true');
-          swatch.style.backgroundColor = agencyStyle(id).color;
-          item.append(name);
+          const sample = L.SVG.create('rect');
+          sample.setAttribute('width', '100%');
+          sample.setAttribute('height', '100%');
+          sample.setAttribute('fill', hatchFill(agencyStyle(id).color));
+          swatch.append(sample);
+          item.append(swatch, name);
         }
         L.DomEvent.disableClickPropagation(panel);
         L.DomEvent.disableScrollPropagation(panel);
@@ -153,39 +196,62 @@
     function featurePopup(details) {
       const popup = L.DomUtil.create('div', 'feature-popup');
       L.DomUtil.create('h2', '', popup).textContent = details.name;
-      const fields = L.DomUtil.create('dl', '', popup);
+      const agency = L.DomUtil.create('p', 'popup-agency', popup);
+      const chip = L.DomUtil.create('span', 'popup-agency-chip', agency);
+      chip.setAttribute('aria-hidden', 'true');
+      chip.style.backgroundColor = agencyStyle(details.agencyId).color;
+      agency.append(details.agency);
 
-      function addField(label, value) {
+      function addSection(title) {
+        const section = L.DomUtil.create('section', 'popup-section', popup);
+        L.DomUtil.create('h3', '', section).textContent = title;
+        return section;
+      }
+
+      function addField(fields, label, value) {
         L.DomUtil.create('dt', '', fields).textContent = label;
         L.DomUtil.create('dd', '', fields).append(value);
       }
 
-      addField('Managing agency', details.agency);
-      if (details.layer !== 'areas') addField('Recreation area', details.area);
-      if (details.season) {
-        const { name, yearRound, opens, closes } = details.season;
-        const season = yearRound ? 'Year-round' : name + ' · ' + dates.formatRange(new Date(opens), new Date(closes));
-        addField('Recorded season', season);
+      if (details.layer !== 'areas') {
+        const access = L.DomUtil.create('dl', '', addSection('Access'));
+        addField(access, 'Recreation area', details.area);
+        if (details.season) {
+          const { name, yearRound, opens, closes } = details.season;
+          const season = yearRound ? 'Year-round' : name + ' · ' + dates.formatRange(new Date(opens), new Date(closes));
+          addField(access, 'Recorded season', season);
+        }
+        if (details.activities?.length) addField(access, 'Activities', details.activities.join(', '));
       }
-      if (details.activities?.length) addField('Activities', details.activities.join(', '));
-      if (details.areaHectares != null) addField('Area', details.areaHectares.toLocaleString('en-US') + ' ha');
-      if (details.distanceKm != null) addField('Route length', distance.format(details.distanceKm) + ' km');
-      if (details.difficulty != null) addField('Difficulty', details.difficulty + ' / 3');
-      if (details.offLeash != null) addField('Off-leash dogs', details.offLeash ? 'Yes' : 'No');
-      if (details.campsites != null) addField('Campsites', String(details.campsites));
-      if (details.vehiclesPerReservation != null) addField('Vehicles per reservation', String(details.vehiclesPerReservation));
-      if (details.nightlyFee != null) addField('Nightly fee', currency.format(details.nightlyFee) + ' per reservation');
+
+      if (details.areaHectares != null) {
+        const area = L.DomUtil.create('dl', '', addSection('Area details'));
+        addField(area, 'Area', details.areaHectares.toLocaleString('en-US') + ' ha');
+      }
+      if (details.distanceKm != null || details.difficulty != null || details.offLeash != null) {
+        const trail = L.DomUtil.create('dl', '', addSection('Trail details'));
+        if (details.distanceKm != null) addField(trail, 'Route length', distance.format(details.distanceKm) + ' km');
+        if (details.difficulty != null) addField(trail, 'Difficulty', details.difficulty + ' / 3');
+        if (details.offLeash != null) addField(trail, 'Off-leash dogs', details.offLeash ? 'Yes' : 'No');
+      }
+      if (details.campsites != null || details.vehiclesPerReservation != null || details.nightlyFee != null) {
+        const campground = L.DomUtil.create('dl', '', addSection('Campground details'));
+        if (details.campsites != null) addField(campground, 'Campsites', String(details.campsites));
+        if (details.vehiclesPerReservation != null) addField(campground, 'Vehicles per reservation', String(details.vehiclesPerReservation));
+        if (details.nightlyFee != null) addField(campground, 'Nightly fee', currency.format(details.nightlyFee) + ' per reservation');
+      }
       if (details.permits?.length) {
+        const permits = addSection('Permits');
         if (details.permits.length === 1 && details.permits[0].name === 'No Permit Required') {
-          addField('Permits', details.permits[0].name);
+          L.DomUtil.create('p', 'permit-note', permits).textContent = details.permits[0].name;
         } else {
-          const list = L.DomUtil.create('ul');
+          const list = L.DomUtil.create('ul', '', permits);
           for (const { name, cost } of details.permits) {
             L.DomUtil.create('li', '', list).textContent = name + ' · ' + currency.format(cost);
           }
-          addField('Permits', list);
           if (details.permits.length > 1) {
-            addField('Total permit cost', currency.format(details.permits.reduce((total, permit) => total + permit.cost, 0)));
+            const totals = L.DomUtil.create('dl', '', permits);
+            addField(totals, 'Total permit cost', currency.format(details.permits.reduce((total, permit) => total + permit.cost, 0)));
           }
         }
       }
@@ -195,18 +261,16 @@
     function featureStyle(feature) {
       const { color } = agencyStyle(feature.properties.agencyId);
       const { type } = feature.geometry;
-      if (type === 'Point') {
-        return { color: '#21313a', weight: 1, fillColor: color, fillOpacity: 1 };
-      }
       if (type === 'Polygon' || type === 'MultiPolygon') {
-        return { stroke: false, fillColor: 'url(#' + hatchId(color) + ')', fillOpacity: .65 };
+        return { className: 'map-area', stroke: false, fillColor: hatchFill(color), fillOpacity: .65 };
       }
-      return { color, weight: 2.5 };
+      return { className: 'map-trail', color, weight: 2.5 };
     }
 
     function addHitTarget(shape, targets) {
       let target;
-      if (shape instanceof L.CircleMarker) {
+      const isMarker = shape instanceof L.Marker;
+      if (isMarker) {
         target = L.circleMarker(shape.getLatLng(), {
           pane: 'pointHitTargets', radius: 12, stroke: false, fillOpacity: 0,
           bubblingMouseEvents: false
@@ -219,7 +283,7 @@
         return;
       }
 
-      target.on('click', event => shape.openPopup(event.latlng));
+      target.on('click', event => shape.openPopup(isMarker ? shape.getLatLng() : event.latlng));
       targets.addLayer(target);
     }
 
@@ -254,7 +318,15 @@
             pane,
             filter: feature => feature.properties.layer === id,
             style: featureStyle,
-            pointToLayer: (_, position) => L.circleMarker(position, { pane, radius: 5 }),
+            pointToLayer: (feature, position) => L.marker(position, {
+              pane,
+              title: feature.properties.name,
+              icon: L.divIcon({
+                className: 'map-point',
+                iconSize: [12, 12],
+                html: mapSymbol(id, agencyStyle(feature.properties.agencyId).color)
+              })
+            }),
             onEachFeature: (feature, shape) => {
               const popup = L.popup({ maxWidth: 320, autoPanPadding: [12, 12] });
               popup.setContent(() => {
@@ -270,11 +342,14 @@
                 return featurePopup(feature.properties);
               });
               shape.bindPopup(popup);
+              shape.on('popupopen', () => shape.getElement()?.classList.add('is-selected'));
+              shape.on('popupclose', () => shape.getElement()?.classList.remove('is-selected'));
               addHitTarget(shape, hitTargets);
             }
           });
 
-          overlays[label] = L.layerGroup([layer, hitTargets]).addTo(map);
+          const controlLabel = mapSymbol(id).outerHTML + label;
+          overlays[controlLabel] = L.layerGroup([layer, hitTargets]).addTo(map);
           bounds.extend(layer.getBounds());
         }
 
